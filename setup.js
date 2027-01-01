@@ -43,6 +43,7 @@ if (!existsSync(ready)) {
   );
   cpSync('config/wp-config.php', `${temp}/wp-config.php`);
   mkdirSync(`${temp}/wp-content/mu-plugins`, { recursive: true });
+  cpSync('config/offline.php', `${temp}/wp-content/mu-plugins/offline.php`);
   writeFileSync(
     `${temp}/wp-content/mu-plugins/locale.php`,
     `<?php\nadd_filter('pre_option_WPLANG', fn() => '${LOCALE === 'en_US' ? '' : LOCALE}');\n`
