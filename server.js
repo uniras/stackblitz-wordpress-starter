@@ -28,8 +28,11 @@ const handler = new PHPRequestHandler({
 // WordPress needs its own URL, but on StackBlitz the server only sees
 // "localhost". Ask the browser once.
 let origin;
-const askOrigin = `<!doctype html><script>
-fetch('/__origin', { method: 'POST', body: location.origin }).then(() => location.reload());
+const askOrigin = `<!doctype html><meta charset="utf-8"><title>Starting WordPress...</title>
+<p>Starting WordPress... If this page does not change, press the reload button of the preview.</p>
+<script>
+const here = location.pathname + location.search;
+location.replace('/__origin?' + new URLSearchParams({ origin: location.origin, to: here }));
 </script>`;
 
 createServer(async (req, res) => {
@@ -38,9 +41,12 @@ createServer(async (req, res) => {
     for await (const chunk of req) chunks.push(chunk);
     const body = Buffer.concat(chunks);
 
-    if (req.url === '/__origin' && req.method === 'POST') {
-      origin = new URL(body.toString());
-      return res.writeHead(204).end();
+    if (req.url.startsWith('/__origin?')) {
+      const query = new URL(req.url, 'http://localhost').searchParams;
+      origin = new URL(query.get('origin'));
+      console.log(`Preview address: ${origin.origin}`);
+      const to = query.get('to') ?? '/';
+      return res.writeHead(302, { location: /^\/(?![/\\])/.test(to) ? to : '/' }).end();
     }
     if (!origin && req.method === 'GET' && !/\.\w+($|\?)/.test(req.url.replace('.php', ''))) {
       return res.writeHead(200, { 'content-type': 'text/html' }).end(askOrigin);
@@ -53,6 +59,7 @@ createServer(async (req, res) => {
     headers['x-forwarded-host'] = origin?.host ?? `localhost:${port}`;
     headers['x-forwarded-proto'] = origin?.protocol.slice(0, -1) ?? 'http';
 
+    const started = Date.now();
     const result = await handler.request({
       method: req.method,
       url: req.url,
@@ -64,6 +71,10 @@ createServer(async (req, res) => {
     delete result.headers['content-security-policy'];
     res.writeHead(result.httpStatusCode, result.headers);
     res.end(result.bytes);
+    // Log pages but not static files, to show that PHP is working.
+    if (!/\.(?!php)\w+($|\?)/.test(req.url)) {
+      console.log(`${req.method} ${req.url} ${result.httpStatusCode} ${Date.now() - started}ms`);
+    }
     if (result.errors) console.error(result.errors);
   } catch (e) {
     console.error(e);

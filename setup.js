@@ -1,4 +1,4 @@
-// Puts WordPress into ./wordpress. Files that are already there are kept, and
+// Puts WordPress into node_modules/.wordpress. Files that are already there are kept, and
 // only missing ones are added, so nothing is downloaded when all are present.
 //
 // wordpress.org does not send CORS headers for the core zip, so it cannot be
@@ -41,7 +41,7 @@ if (missing === null || missing.length > 0) {
   add('', Object.entries(unzipSync(assets)));
   add('wp-content/plugins/', Object.entries(unzipSync(sqlite)));
   if (language) add('wp-content/languages/', Object.entries(unzipSync(language)));
-  // Over the 10 MB limit of StackBlitz. config/offline.php turns off its feature.
+  // 14 MB, used only by a feature that config/offline.php turns off.
   for (const name of files.keys()) {
     if (name.startsWith('wp-includes/js/dist/script-modules/vips/')) files.delete(name);
   }
