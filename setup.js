@@ -1,14 +1,14 @@
-// Downloads WordPress into node_modules/.wordpress, where StackBlitz does not try
-// to save it, and restores the content saved with `npm run save`.
+// Puts WordPress into ./wordpress. Files that are already there are kept, and
+// only missing ones are added, so nothing is downloaded when all are present.
 //
 // wordpress.org does not send CORS headers for the core zip, so it cannot be
 // downloaded from inside StackBlitz. The builds in the WordPress Playground
 // repository can be.
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { unzipSync } from 'fflate';
 import { decompress } from 'fzstd';
-import { contentDirs, saveFile, target } from './paths.js';
+import { saveFile, target, temp } from './paths.js';
 
 const VERSION = process.env.WP_VERSION ?? '7.2';
 const LOCALE = process.env.WP_LOCALE ?? 'ja'; // 'en_US' for English
@@ -16,14 +16,18 @@ const LOCALE = process.env.WP_LOCALE ?? 'ja'; // 'en_US' for English
 const builds =
   'https://raw.githubusercontent.com/WordPress/wordpress-playground/trunk/packages/playground/wordpress-builds';
 const dist = 'https://downloads.wordpress.org';
-const temp = `${target}.tmp`;
-const ready = `${target}/.ready`; // written last, so a partial copy is never used
 
-if (!existsSync(ready)) {
-  rmSync(target, { recursive: true, force: true });
-  rmSync(temp, { recursive: true, force: true });
+// Lists every file this script has installed, to find out later what is missing.
+const listFile = `${target}/.installed.json`;
+const edition = `${VERSION} ${LOCALE}`;
 
-  console.log(`Downloading WordPress ${VERSION}...`);
+const missing = findMissing();
+if (missing === null || missing.length > 0) {
+  console.log(
+    missing === null
+      ? `Downloading WordPress ${VERSION}...`
+      : `${missing.length} files are missing (e.g. ${missing[0]}). Downloading WordPress ${VERSION} again...`
+  );
   const [core, assets, sqlite, language] = await Promise.all([
     download(`${builds}/src/wordpress/wp-${VERSION}.tar.zst`),
     download(`${builds}/public/wp-${VERSION}/wordpress-static.zip`),
@@ -32,33 +36,79 @@ if (!existsSync(ready)) {
   ]);
 
   console.log('Extracting...');
-  writeAll(temp, untar(decompress(core)));
-  writeAll(temp, Object.entries(unzipSync(assets)));
-  writeAll(`${temp}/wp-content/plugins`, Object.entries(unzipSync(sqlite)));
-  if (language) writeAll(`${temp}/wp-content/languages`, Object.entries(unzipSync(language)));
-
-  cpSync(
-    `${temp}/wp-content/plugins/sqlite-database-integration/db.copy`,
-    `${temp}/wp-content/db.php`
+  const files = new Map();
+  add('', untar(decompress(core)));
+  add('', Object.entries(unzipSync(assets)));
+  add('wp-content/plugins/', Object.entries(unzipSync(sqlite)));
+  if (language) add('wp-content/languages/', Object.entries(unzipSync(language)));
+  // Over the 10 MB limit of StackBlitz. config/offline.php turns off its feature.
+  for (const name of files.keys()) {
+    if (name.startsWith('wp-includes/js/dist/script-modules/vips/')) files.delete(name);
+  }
+  files.set('wp-content/db.php', files.get('wp-content/plugins/sqlite-database-integration/db.copy'));
+  files.set('wp-config.php', readFileSync('config/wp-config.php'));
+  files.set('wp-content/mu-plugins/offline.php', readFileSync('config/offline.php'));
+  files.set(
+    'wp-content/mu-plugins/locale.php',
+    Buffer.from(`<?php\nadd_filter('pre_option_WPLANG', fn() => '${LOCALE === 'en_US' ? '' : LOCALE}');\n`)
   );
-  cpSync('config/wp-config.php', `${temp}/wp-config.php`);
-  mkdirSync(`${temp}/wp-content/mu-plugins`, { recursive: true });
-  cpSync('config/offline.php', `${temp}/wp-content/mu-plugins/offline.php`);
-  writeFileSync(
-    `${temp}/wp-content/mu-plugins/locale.php`,
-    `<?php\nadd_filter('pre_option_WPLANG', fn() => '${LOCALE === 'en_US' ? '' : LOCALE}');\n`
-  );
 
+  // A database that is still there wins over the saved one.
+  const isDatabase = (name) => name.startsWith('wp-content/database/');
+  const hasDatabase = [...files.keys()].some((name) => name.endsWith('/.ht.sqlite') && isPresent(name));
   if (existsSync(saveFile)) {
     console.log(`Restoring ${saveFile}...`);
-    for (const dir of contentDirs) rmSync(`${temp}/${dir}`, { recursive: true, force: true });
     const saved = JSON.parse(readFileSync(saveFile, 'utf8'));
-    writeAll(temp, Object.entries(saved).map(([name, data]) => [name, Buffer.from(data, 'base64')]));
+    for (const name of files.keys()) if (isDatabase(name)) files.delete(name);
+    for (const [name, data] of Object.entries(saved)) files.set(name, Buffer.from(data, 'base64'));
   }
 
-  renameSync(temp, target);
-  writeFileSync(ready, '');
+  // Extract to node_modules first, so that an interrupted start leaves nothing half-written.
+  rmSync(temp, { recursive: true, force: true });
+  const wanted = [...files].filter(([name]) => !(hasDatabase && isDatabase(name)) && !isPresent(name));
+  for (const [name, data] of wanted) write(join(temp, name), data);
+  for (const [name] of wanted) {
+    mkdirSync(dirname(join(target, name)), { recursive: true });
+    renameSync(join(temp, name), join(target, name));
+  }
+  rmSync(temp, { recursive: true, force: true });
+
+  const list = Object.fromEntries(
+    [...files].filter(([name]) => !isDatabase(name) || name.endsWith('/.ht.sqlite')).map(([name, data]) => [name, data.length])
+  );
+  write(listFile, JSON.stringify({ edition, list }, null, 1));
   console.log('Ready. Log in at /wp-admin/ with admin / password');
+
+  function add(prefix, entries) {
+    for (const [name, data] of entries) if (!name.endsWith('/')) files.set(prefix + name, data);
+  }
+} else {
+  console.log('WordPress is already installed.');
+}
+
+// Returns null if nothing usable is installed.
+function findMissing() {
+  if (!existsSync(listFile)) return null;
+  const installed = JSON.parse(readFileSync(listFile, 'utf8'));
+  if (installed.edition !== edition) {
+    throw new Error(
+      `${target}/ contains WordPress ${installed.edition}, not ${edition}. ` +
+        'Run `npm run save`, delete that folder and start again.'
+    );
+  }
+  return Object.entries(installed.list)
+    .filter(([name, size]) => size > 0 && !isPresent(name))
+    .map(([name]) => name);
+}
+
+// An empty file counts as missing, in case saving it has failed.
+function isPresent(name) {
+  return (statSync(join(target, name), { throwIfNoEntry: false })?.size ?? 0) > 0;
+}
+
+function write(path, data) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, data);
 }
 
 async function download(url) {
@@ -78,14 +128,5 @@ function* untar(tar) {
     const type = text(at + 156, 1);
     if (type === '' || type === '0') yield [name, tar.subarray(at + 512, at + 512 + size)];
     at += 512 + Math.ceil(size / 512) * 512;
-  }
-}
-
-function writeAll(dir, entries) {
-  for (const [name, data] of entries) {
-    if (name.endsWith('/')) continue;
-    const path = join(dir, name);
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, data);
   }
 }

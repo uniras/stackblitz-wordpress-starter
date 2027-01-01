@@ -29,3 +29,6 @@ add_action('init', function () {
         remove_action('load-update-core.php', $check);
     }
 }, 1);
+
+// Its 14 MB worker is not installed (see setup.js). Images are resized by PHP.
+add_filter('wp_client_side_media_processing_enabled', '__return_false');

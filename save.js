@@ -1,5 +1,5 @@
 // Saves the database and uploaded files to a text file in the project, because
-// node_modules is lost when StackBlitz reloads.
+// StackBlitz may not keep binary files when it reloads.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, posix, relative, sep } from 'node:path';
 import { contentDirs, saveFile, target } from './paths.js';
