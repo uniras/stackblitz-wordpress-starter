@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "setup": "node setup.js",
+    "save": "node save.js",
     "dev": "node setup.js && node server.js"
   },
   "dependencies": {

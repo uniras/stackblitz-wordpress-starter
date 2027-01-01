@@ -11,11 +11,23 @@ npm install
 npm run dev
 ```
 
-The first start downloads WordPress into `wordpress/`. Log in at `/wp-admin/` with `admin` / `password`.
+The first start downloads WordPress into `node_modules/.wordpress/`. Log in at `/wp-admin/` with `admin` / `password`.
 
-- Put your themes and plugins in `wordpress/wp-content/`. This folder is ignored by git, so keep your own work elsewhere too.
-- To start over, delete `wordpress/` and run `npm run dev` again.
-- To change the version or language, edit `VERSION` and `LOCALE` in `setup.js`, then start over.
+### Saving your content
+
+WordPress is downloaded again whenever StackBlitz reloads, so posts and settings are lost unless you save them:
+
+```bash
+npm run save
+```
+
+This writes the database and uploaded files to `saved-content.json`. Save the project in StackBlitz afterwards. The next start restores the file automatically. Themes and plugins are not included.
+
+`saved-content.json` contains user accounts and password hashes. Do not publish it if you have changed the password.
+
+### Starting over
+
+Delete `saved-content.json` and `node_modules/.wordpress/`, then run `npm run dev` again. To change the version or language, edit `VERSION` and `LOCALE` in `setup.js` and do the same.
 
 ## How it works
 
@@ -27,5 +39,6 @@ The first start downloads WordPress into `wordpress/`. Log in at `/wp-admin/` wi
 - WordPress cannot access the internet: installing themes and plugins from the admin screen, updates, and email do not work.
 - Everyone who can open the preview shares the same login session.
 - File locking is stubbed (`fs-ext-stub`). Do not run more than one server on the same database.
+- Files larger than 10 MB cannot be saved on StackBlitz, so keep uploads small.
 - The download depends on the file layout of the WordPress Playground repository, which may change.
 - For development only, not for production.

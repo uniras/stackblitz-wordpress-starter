@@ -2,12 +2,13 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { PHP, PHPRequestHandler } from '@php-wasm/universal';
 import { loadNodeRuntime, createNodeFsMountHandler } from '@php-wasm/node';
+import { target } from './paths.js';
 
 const port = Number(process.env.PORT ?? 3000);
 const cwd = process.cwd();
 
 const handler = new PHPRequestHandler({
-  documentRoot: join(cwd, 'wordpress'),
+  documentRoot: join(cwd, target),
   absoluteUrl: `http://localhost:${port}`,
   maxPhpInstances: 1,
   // Cookies are kept here, not in the browser, because the preview is a

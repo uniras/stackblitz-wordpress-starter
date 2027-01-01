@@ -1,12 +1,14 @@
-// Downloads WordPress into ./wordpress. Delete that folder to start over.
+// Downloads WordPress into node_modules/.wordpress, where StackBlitz does not try
+// to save it, and restores the content saved with `npm run save`.
 //
 // wordpress.org does not send CORS headers for the core zip, so it cannot be
 // downloaded from inside StackBlitz. The builds in the WordPress Playground
 // repository can be.
-import { cpSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { unzipSync } from 'fflate';
 import { decompress } from 'fzstd';
+import { contentDirs, saveFile, target } from './paths.js';
 
 const VERSION = process.env.WP_VERSION ?? '7.2';
 const LOCALE = process.env.WP_LOCALE ?? 'ja'; // 'en_US' for English
@@ -14,10 +16,11 @@ const LOCALE = process.env.WP_LOCALE ?? 'ja'; // 'en_US' for English
 const builds =
   'https://raw.githubusercontent.com/WordPress/wordpress-playground/trunk/packages/playground/wordpress-builds';
 const dist = 'https://downloads.wordpress.org';
-const target = 'wordpress';
-const temp = 'wordpress.tmp';
+const temp = `${target}.tmp`;
+const ready = `${target}/.ready`; // written last, so a partial copy is never used
 
-if (!existsSync(target)) {
+if (!existsSync(ready)) {
+  rmSync(target, { recursive: true, force: true });
   rmSync(temp, { recursive: true, force: true });
 
   console.log(`Downloading WordPress ${VERSION}...`);
@@ -44,7 +47,16 @@ if (!existsSync(target)) {
     `${temp}/wp-content/mu-plugins/locale.php`,
     `<?php\nadd_filter('pre_option_WPLANG', fn() => '${LOCALE === 'en_US' ? '' : LOCALE}');\n`
   );
+
+  if (existsSync(saveFile)) {
+    console.log(`Restoring ${saveFile}...`);
+    for (const dir of contentDirs) rmSync(`${temp}/${dir}`, { recursive: true, force: true });
+    const saved = JSON.parse(readFileSync(saveFile, 'utf8'));
+    writeAll(temp, Object.entries(saved).map(([name, data]) => [name, Buffer.from(data, 'base64')]));
+  }
+
   renameSync(temp, target);
+  writeFileSync(ready, '');
   console.log('Ready. Log in at /wp-admin/ with admin / password');
 }
 
