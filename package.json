@@ -1,0 +1,22 @@
+{
+  "name": "stackblitz-wordpress-starter",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "node setup.js",
+    "dev": "node setup.js && node server.js"
+  },
+  "dependencies": {
+    "@php-wasm/node": "latest",
+    "@php-wasm/universal": "latest",
+    "fflate": "latest",
+    "fs-ext-extra-prebuilt": "file:./fs-ext-stub",
+    "fzstd": "latest"
+  },
+  "overrides": {
+    "fs-ext-extra-prebuilt": "$fs-ext-extra-prebuilt"
+  },
+  "stackblitz": {
+    "startCommand": "npm run dev"
+  }
+}
