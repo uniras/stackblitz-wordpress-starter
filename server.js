@@ -69,6 +69,10 @@ createServer(async (req, res) => {
     // The preview is an iframe, so WordPress must allow being framed.
     delete result.headers['x-frame-options'];
     delete result.headers['content-security-policy'];
+    // WordPress can put Japanese text in headers. Node.js only takes it as raw bytes.
+    for (const [name, values] of Object.entries(result.headers)) {
+      result.headers[name] = [values].flat().map((value) => Buffer.from(value).toString('latin1'));
+    }
     res.writeHead(result.httpStatusCode, result.headers);
     res.end(result.bytes);
     // Log pages but not static files, to show that PHP is working.
